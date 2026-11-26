@@ -77,8 +77,10 @@ opencode plugin add @exoscale/opencode-exoscale
 - A pre-zone `exo` integration is kept while it still has accounts and is
   removed automatically once empty. A pre-zone account that recorded no
   zone or endpoint is not discovered and must be reconnected.
-- Model context/output limits are taken from `max_model_len` /
-  `max_completion_tokens` when the backend reports them.
+- Model display names come from the endpoint's `name` field when reported,
+  else from the model ID. Context/output limits are taken from
+  `context_length` / `max_output_tokens`, falling back to
+  `max_model_len` / `max_completion_tokens`, when the backend reports them.
 
 ## Development
 

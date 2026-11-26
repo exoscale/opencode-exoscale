@@ -322,10 +322,22 @@ export function displayName(modelID: string): string {
   return parts[parts.length - 1] || modelID;
 }
 
+// The first reported token limit of an entry, in field order. Undefined when
+// none of the fields is a positive finite number.
+function reportedLimit(entry: Record<string, unknown>, ...fields: string[]): number | undefined {
+  for (const field of fields) {
+    const value = entry[field];
+    if (typeof value === "number" && Number.isFinite(value) && value > 0) return Math.floor(value);
+  }
+  return undefined;
+}
+
 // Maps an OpenAI-compatible /models response body to Model.Info values.
 // Unknown or malformed entries are skipped; duplicate IDs are collapsed.
-// limit.context / limit.output are taken from max_model_len /
-// max_completion_tokens when the backend reports them.
+// The display name comes from the entry's name when reported, else from the
+// model ID. limit.context / limit.output are taken from context_length /
+// max_output_tokens, falling back to the vLLM-style max_model_len /
+// max_completion_tokens, when the backend reports them.
 export function mapModels(body: unknown, providerID: string = PROVIDER_ID): Model.Info[] {
   const data = body && typeof body === "object" ? (body as { data?: unknown }).data : undefined;
   if (!Array.isArray(data)) return [];
@@ -340,17 +352,15 @@ export function mapModels(body: unknown, providerID: string = PROVIDER_ID): Mode
     if (!modelID || seen.has(modelID)) continue;
     seen.add(modelID);
     const model = { ...Model.Info.default(id, Model.ID.make(modelID)) };
-    model.name = Model.ID.make(displayName(modelID));
-    if (typeof entry.max_model_len === "number" && Number.isFinite(entry.max_model_len) && entry.max_model_len > 0) {
-      model.limit = { ...model.limit, context: Math.floor(entry.max_model_len) };
-    }
-    if (
-      typeof entry.max_completion_tokens === "number" &&
-      Number.isFinite(entry.max_completion_tokens) &&
-      entry.max_completion_tokens > 0
-    ) {
-      model.limit = { ...model.limit, output: Math.floor(entry.max_completion_tokens) };
-    }
+    const name = typeof entry.name === "string" ? entry.name.trim() : "";
+    model.name = Model.ID.make(name || displayName(modelID));
+    const context = reportedLimit(entry, "context_length", "max_model_len");
+    const output = reportedLimit(entry, "max_output_tokens", "max_completion_tokens");
+    model.limit = {
+      ...model.limit,
+      ...(context !== undefined ? { context } : {}),
+      ...(output !== undefined ? { output } : {}),
+    };
     models.push(model);
   }
   return models;
@@ -841,7 +851,7 @@ export default Plugin.define({
           models,
           connectionFingerprint: plan.fingerprint,
           integrationID: plan.integrationID,
-          signature: models.map((model) => model.id).join(","),
+          signature: models.map((model) => `${model.id}:${model.limit.context}:${model.limit.output}`).join(","),
         });
       }
 

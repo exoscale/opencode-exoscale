@@ -233,22 +233,36 @@ test("fetchZones rejects on a non-OK response", async () => {
 // Model mapping
 // ============================================================================
 
-const vllmBody = {
+// The live on-demand shape: both field families reported, plus name/reasoning.
+const exoscaleBody = {
   object: "list",
   data: [
     {
       id: "nvidia/Qwen3.8-27B-NVFP4",
       object: "model",
-      created: 1750000000,
-      owned_by: "vllm",
-      max_model_len: 32768,
-      max_completion_tokens: 8192,
+      created: 1795711602,
+      owned_by: "Exoscale",
+      name: "Qwen3.8-27B (NVFP4)",
+      context_length: 32768,
+      max_model_len: 16384, // legacy field, loses to context_length
+      max_output_tokens: 8192,
+      max_completion_tokens: 4096, // legacy field, loses to max_output_tokens
+      reasoning: true,
     },
     {
       id: "Qwen/Qwen3.8-27B",
       object: "model",
-      created: 1750000001,
-      owned_by: "vllm",
+      created: 1795711603,
+      owned_by: "Exoscale",
+      // Legacy-only shape (e.g. a dedicated vLLM deployment).
+      max_model_len: 262144,
+      max_completion_tokens: 32768,
+    },
+    {
+      id: "Qwen/Qwen3-Embedding-8B",
+      object: "model",
+      created: 1795711604,
+      owned_by: "Exoscale",
     },
     {
       id: "nvidia/Qwen3.8-27B-NVFP4", // duplicate, collapsed
@@ -260,24 +274,30 @@ const vllmBody = {
 };
 
 test("mapModels maps an OpenAI-compatible list to Model.Info values", () => {
-  const models = mapModels(vllmBody);
-  assert.equal(models.length, 2);
+  const models = mapModels(exoscaleBody);
+  assert.equal(models.length, 3);
 
-  const [first, second] = models;
+  const [first, second, third] = models;
   assert.equal(first.id, "nvidia/Qwen3.8-27B-NVFP4");
   assert.equal(first.modelID, "nvidia/Qwen3.8-27B-NVFP4");
   assert.equal(first.providerID, PROVIDER_ID);
-  assert.equal(first.name, "Qwen3.8-27B-NVFP4");
+  // The reported name wins over the ID-derived one.
+  assert.equal(first.name, "Qwen3.8-27B (NVFP4)");
+  // context_length / max_output_tokens win over the legacy fields.
   assert.deepEqual(first.limit, { context: 32768, output: 8192 });
   assert.equal(first.enabled, true);
   assert.equal(first.status, "active");
   assert.deepEqual(first.cost, []);
 
+  // Legacy-only fields still map.
   assert.equal(second.id, "Qwen/Qwen3.8-27B");
   assert.equal(second.name, "Qwen3.8-27B");
-  // No max_* reported: defaults stay intact.
-  assert.equal(second.limit.context > 0, true);
-  assert.equal(second.limit.output > 0, true);
+  assert.deepEqual(second.limit, { context: 262144, output: 32768 });
+
+  // No limits reported: defaults stay intact.
+  assert.equal(third.id, "Qwen/Qwen3-Embedding-8B");
+  assert.equal(third.limit.context > 0, true);
+  assert.equal(third.limit.output > 0, true);
 });
 
 test("mapModels returns an empty list for malformed bodies", () => {
